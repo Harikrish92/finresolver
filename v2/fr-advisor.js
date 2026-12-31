@@ -26,19 +26,7 @@ const ADV2_MAX_TOK = 1000;
 // reasoning narration was leaking out as the "answer". Give it its own,
 // larger budget and bias it toward less internal reasoning.
 const ADV2_BACKUP_MAX_TOK = 3000;
-// Free models come and go on OpenRouter without notice (a single hard-coded
-// one going dead took FINOVA down), so the backup is an ordered list. It is
-// sent in groups of 3 via OpenRouter's `models` fallback array (its max), and
-// the next group is tried if a whole group fails. Avoid `openrouter/free`
-// here — it can route to a safety classifier that replies "User Safety: safe".
-const ADV2_BACKUP_MODELS = [
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'nvidia/nemotron-3.5-super-vl:free',
-  'google/gemma-4-31b-it:free',
-  'nvidia/nemotron-3-super-120b-a12b:free',
-  'poolside/laguna-s-2.1:free',
-  'google/gemma-4-26b-a4b-it:free'
-];
+// The backup model list lives in ../js/finova-backup.js (shared with Classic).
 // A hung primary request must not stall FINOVA — abort and fall back.
 const ADV2_PRIMARY_TIMEOUT_MS = 45000;
 const ADV2_BACKUP_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
@@ -400,14 +388,17 @@ function _adv2ActionsOn() {
 // retried once without them (plain advice still works).
 async function _adv2BackupCall(messages, withTools) {
   const system = await _adv2SystemPrompt();
+  const models = await FinovaBackup.liveModels();
   let lastErr;
-  for (let i = 0; i < ADV2_BACKUP_MODELS.length; i += 3) {
-    const models = ADV2_BACKUP_MODELS.slice(i, i + 3);
+  // OpenRouter's `models` fallback array takes at most 3
+  for (let i = 0; i < models.length; i += 3) {
+    const group = models.slice(i, i + 3);
     try {
-      return await _adv2BackupCallGroup(models, system, messages, withTools);
+      return await _adv2BackupCallGroup(group, system, messages, withTools);
     } catch (e) {
       lastErr = e;
-      console.warn('[FINOVA] backup models failed:', models.join(', '), e.message);
+      console.warn('[FINOVA] backup models failed:', group.join(', '), e.message);
+      if (FinovaBackup.isAccountError(e)) break;
     }
   }
   throw lastErr || new Error('BACKUP_API_ERROR');
@@ -422,23 +413,13 @@ async function _adv2BackupCallGroup(models, system, messages, withTools) {
   };
   if (withTools && _adv2ActionsOn()) body.tools = FinovaActions.openAITools();
 
-  const resp = await fetch(ADV2_BACKUP_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type':  'application/json',
-      'Authorization': 'Bearer ' + _adv2BackupApiKey,
-      'HTTP-Referer':  location.origin,
-      'X-Title':       'FinResolver FINOVA'
-    },
-    body: JSON.stringify(body)
-  });
-  if (!resp.ok) {
-    const e = await resp.json().catch(function(){ return {}; });
-    const errMsg = (e.error && e.error.message) || 'BACKUP_API_ERROR';
-    if (body.tools && /tool/i.test(errMsg)) return _adv2BackupCallGroup(models, system, messages, false);
-    throw new Error(errMsg);
+  let data;
+  try {
+    data = await FinovaBackup.post(ADV2_BACKUP_ENDPOINT, _adv2BackupApiKey, body);
+  } catch (e) {
+    if (body.tools && /tool/i.test(e.message)) return _adv2BackupCallGroup(models, system, messages, false);
+    throw e;
   }
-  const data = await resp.json();
   const choice = data.choices && data.choices[0];
   const out = _adv2ActionsOn()
     ? FinovaActions.fromOpenAI(choice && choice.message)
@@ -480,7 +461,7 @@ async function _adv2CallPrimaryRaw(userContent) {
   if (resp.status === 429) throw new Error('RATE_LIMIT');
   if (!resp.ok) {
     const e = await resp.json().catch(function(){ return {}; });
-    throw new Error((e.error && e.error.message) || 'API_ERROR');
+    throw FinovaBackup.httpError((e.error && e.error.message) || 'API_ERROR', resp.status);
   }
   const data = await resp.json();
   const text = (data.content && data.content[0] && data.content[0].text) || '';
@@ -493,7 +474,7 @@ async function _adv2CallPrimaryRaw(userContent) {
    the same history so context isn't lost. */
 async function _adv2CallChat(userContent) {
   _adv2History.push({ role: 'user', content: userContent });
-  if (_adv2History.length > 6) _adv2History.shift();
+  FinovaBackup.trimHistory(_adv2History, 6);
 
   let answer;
   try {
@@ -505,6 +486,7 @@ async function _adv2CallChat(userContent) {
         answer = await _adv2BackupCall(_adv2History, true);
       } catch (e2) {
         _adv2History.pop();
+        e2.primary = e;  // both reasons are shown to the user
         throw e2;
       }
     } else {
@@ -518,7 +500,7 @@ async function _adv2CallChat(userContent) {
   let histText = answer.text;
   if (answer.calls.length) histText = (histText ? histText + '\n\n' : '') + FinovaActions.historyNote(answer.calls);
   _adv2History.push({ role: 'assistant', content: histText || '…' });
-  if (_adv2History.length > 6) _adv2History.shift();
+  FinovaBackup.trimHistory(_adv2History, 6);
   return answer;
 }
 
@@ -536,7 +518,7 @@ async function _adv2CallPrimaryChat() {
   if (resp.status === 429) throw new Error('RATE_LIMIT');
   if (!resp.ok) {
     const e = await resp.json().catch(function(){ return {}; });
-    throw new Error((e.error && e.error.message) || 'API_ERROR');
+    throw FinovaBackup.httpError((e.error && e.error.message) || 'API_ERROR', resp.status);
   }
   const data   = await resp.json();
   const out = _adv2ActionsOn()
@@ -982,7 +964,7 @@ async function adv2Send(text) {
       ? 'Please wait a moment before asking again.'
       : e.message === 'OWN_KEY_INVALID'
         ? ADV2_OWN_KEY_INVALID_MSG
-        : "Couldn't reach the advisor. Please try again in a moment.";
+        : FinovaBackup.failureText(e);
     _adv2ShowErr(em);
   } finally {
     _adv2Loading = false;

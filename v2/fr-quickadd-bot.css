@@ -297,3 +297,11 @@
   .qab-dismiss { right: 10px; }
   .qab-dismiss.qab-side-left { left: 70px; right: auto; }
 }
+
+/* While chatting, FINOVA's search bar is pinned above the bottom nav — lift
+   FinBolt over it so it doesn't cover the send button. */
+@media (max-width: 1100px) {
+  body:has(.adv2-chatting) .qab-fab { bottom: 164px; }
+  body:has(.adv2-chatting) .qab-dismiss { bottom: 218px; }
+  body:has(.adv2-chatting) .qab-panel { bottom: 244px; max-height: calc(100dvh - 260px); }
+}

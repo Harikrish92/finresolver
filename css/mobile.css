@@ -27,10 +27,20 @@
   .user-pill { padding: .25rem .55rem .25rem .25rem; gap: .45rem; }
   /* Health / Preferences / Theme / Modern-UI live in the account menu here */
   .header-shortcut { display: none !important; }
-  /* Near-full-width sheet under the pill, with roomier touch targets */
-  .user-menu { width: calc(100vw - 2rem); max-width: 360px; top: calc(100% + 8px); }
+  /* Near-full-width sheet with roomier touch targets. Anchored to the header,
+     not the pill: the PRO badge sits right of the pill, which would push a
+     pill-anchored menu off the left edge. */
+  .user-pill { position: static; }
+  .user-menu { width: calc(100vw - 2rem); max-width: 360px; top: calc(100% + 8px); right: 1rem; }
+  /* Logo + avatar + PRO share one row */
+  .logo { font-size: clamp(.9rem, 4vw, 1.1rem); }
+  #proBadgeHeader { padding: 4px 8px; letter-spacing: .04em; }
   .user-menu-item { padding: .8rem .7rem; font-size: .88rem; }
   .user-menu-avatar { width: 46px; height: 46px; }
+}
+
+@media (max-width: 400px) {
+  .pro-badge-text { display: none; } /* crown only */
 }
 
 /* ── Main padding ───────────────────────────────────────────── */

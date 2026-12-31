@@ -3,7 +3,7 @@
    Uses relative paths so it works on GitHub Pages subdirectories.
    ============================================================ */
 
-const CACHE_NAME   = 'finresolver-v26';
+const CACHE_NAME   = 'finresolver-v27';
 const CACHE_ASSETS = [
   './',
   './index.html',
@@ -65,6 +65,24 @@ self.addEventListener('fetch', event => {
      or offline request into a second console error ("Failed to convert value
      to 'Response'"), since caches.match() resolves undefined for them. */
   if (url.origin !== location.origin) return;
+
+  /* Network-first for the CI-generated config: it holds the API keys, and a
+     cached copy would keep using a rotated (dead) key until the next
+     CACHE_NAME bump. The cached copy is only for offline. */
+  if (url.pathname.endsWith('/js/config.js')) {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-cache' })
+        .then(response => {
+          if (response.ok) {
+            const clone = response.clone();
+            event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone)));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request).then(cached => cached || Response.error()))
+    );
+    return;
+  }
 
   /* Cache-first for local assets, fallback to index.html for offline */
   event.respondWith(
