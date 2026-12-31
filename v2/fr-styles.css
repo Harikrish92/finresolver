@@ -1397,6 +1397,8 @@ html::before {
 /* ── DASHBOARD ───────────────────────────────────── */
 .fire-banner {
   position: relative;
+  overflow: hidden; /* clip-path hides the ::before glow but still lets it widen the page */
+  flex-shrink: 0; /* overflow:hidden would otherwise let the .screen column squash it */
   clip-path: inset(0 round var(--rl));
   background: linear-gradient(135deg, rgba(0, 229, 160, .1), rgba(77, 171, 247, .05)), var(--panel);
   border: 1px solid rgba(0, 229, 160, .2);
@@ -1457,7 +1459,7 @@ html::before {
 
 .dash-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px
 }
 
@@ -1955,13 +1957,13 @@ html::before {
 
 .g-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px
 }
 
 .g-3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px
 }
 
@@ -2040,7 +2042,7 @@ html::before {
   }
 
   .dash-grid {
-    grid-template-columns: 1fr
+    grid-template-columns: minmax(0, 1fr)
   }
 }
 
@@ -2050,20 +2052,20 @@ html::before {
   }
 
   .strip {
-    grid-template-columns: 1fr 1fr
+    grid-template-columns: repeat(2, minmax(0, 1fr))
   }
 
   .charts-row {
-    grid-template-columns: 1fr
+    grid-template-columns: minmax(0, 1fr)
   }
 
   .g-2,
   .g-3 {
-    grid-template-columns: 1fr
+    grid-template-columns: minmax(0, 1fr)
   }
 
   .dash-grid {
-    grid-template-columns: 1fr
+    grid-template-columns: minmax(0, 1fr)
   }
 }
 
